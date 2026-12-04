@@ -95,9 +95,10 @@ def install_cloudflared():
 # From apt, not pip: Raspberry Pi OS refuses system-wide pip installs, and
 # apt's OpenCV is the build the sim runs on. ffmpeg transcodes recordings for
 # the Library auto-upload; wl-mirror and wlr-randr mirror the touch panel onto
-# a second monitor (displays.py).
+# a second monitor (displays.py). python3-serial talks to the stepper stage
+# that moves the camera (stepper_link.py).
 APT_PACKAGES = ["python3-opencv", "python3-numpy", "python3-flask", "ffmpeg",
-                "wl-mirror", "wlr-randr"]
+                "wl-mirror", "wlr-randr", "python3-serial"]
 
 
 def install_packages():

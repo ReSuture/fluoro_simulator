@@ -263,11 +263,64 @@ camera: an in-progress recording is closed cleanly and the Record toggle
 switches itself off (switching views mid-recording does not end it — the
 recording continues, scaled to the size the file was opened at).
 
+### Stepper stage (moving the camera)
+
+The camera can sit on a stepper-driven stage run by an Arduino (Uno/Nano) on
+USB. The sketch is `firmware/fluoro_stepper/fluoro_stepper.ino`; the Pi side is
+`stepper_link.py`. Two things move the stage:
+
+- **Jog buttons wired to the Arduino**: hold one and that axis runs.
+- **The simulator's own controls**: the D-pad, the Z rocker, the keys, the web panel
+  and `POST /api/position`. These send the stage a goal and leave the picture alone.
+
+In both cases the board reports its position about 20 times a second while it
+moves, and each report pans the anatomy background. The picture therefore moves
+with the camera, and the X/Y/Z readout shows where the camera actually is. A
+held button wins over a goal from the simulator. Axes the board doesn't drive
+(it announces which are wired) are still moved directly by the simulator's
+controls, as before. With no board attached, nothing changes. The simulator
+looks for it on `/dev/ttyACM*` / `/dev/ttyUSB*` every few seconds, so it can be
+plugged in at any time. `--stepper /dev/ttyACM0` names the port and
+`--no-stepper` turns this off. `/api/state` has `"stepper": true` while it is
+connected.
+
+Serial protocol (115200 baud, one `<...>` message per line):
+
+| Direction | Message | Meaning |
+|-----------|---------|---------|
+| board → Pi | `<Arduino is ready>` | the board has (re)started |
+| board → Pi | `<axes xz>` | which axes are wired |
+| board → Pi | `<x y z>` | position in steps (streamed while moving, once when stopped) |
+| Pi → board | `<x y z>` | go to this position (steps) |
+| Pi → board | `<?>` | report axes and position now |
+
+Setup:
+
+1. Set the pins, per-axis range and button type at the top of the sketch, then
+   upload it with the Arduino IDE. The older `Arduino_Stepper.ino` from the
+   OBSBOT GUI won't work: it reports nothing while it moves and blocks during
+   moves. Only X is wired so far (EN 4, DIR 2, STEP 3, buttons 10/11).
+2. Install pyserial on the Pi (`sudo apt install python3-serial`;
+   `provision_pi.py` now includes it). The Pi user must be in `dialout`.
+3. Calibrate `STEPS_PER_CM` in `stepper_link.py` (currently a placeholder of
+   20). Jog the stage, read the step count from the board, measure how far the
+   camera actually moved, and divide steps by cm. If the picture pans the wrong
+   way, flip that axis in `STEPS_SIGN`.
+
+There is no homing switch. Step 0 is wherever the stage is when the board
+starts, and opening the serial port resets an Uno/Nano. Park the camera at the
+centre mark before starting the simulator.
+
 ### Tests
 
 ```bash
 python3 test_cameras.py
+python3 test_stepper.py
 ```
+
+`test_stepper.py` drives the stage link and the simulator's position against a
+simulated board: goals, streamed reports, jog buttons overriding goals, edge
+stops, unplugging. It takes a few seconds.
 
 Covers camera discovery, the port-based main/lateral role assignment, the
 Lateral view gate, the on-screen and web buttons, and live switching inside the

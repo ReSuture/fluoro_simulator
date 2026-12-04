@@ -47,6 +47,12 @@ served over HTTPS (so browsers that force secure connections can reach it). Pass
 Usage:
     python fluoro_web.py [<video device number>] [--port 5000] [--host 0.0.0.0]
                          [--no-window] [--http] [--screen WxH[+X+Y]]
+                         [--stepper PORT | --no-stepper]
+
+``--stepper /dev/ttyACM0`` names the stepper stage's serial port; by default
+the simulator looks for it on any ttyACM/ttyUSB port and keeps looking, so it
+can be plugged in at any time. While it is connected the camera position comes
+from the stage (see stepper_link.py); ``--no-stepper`` never looks for one.
 
 ``--screen 1024x600`` composes the fullscreen UI natively at the display's
 resolution (e.g. the WIMAXIT touch monitor): the video is letterboxed instead
@@ -97,6 +103,7 @@ from flask import Flask, Response, jsonify, render_template_string, request, sen
 
 import device_setup
 import recording
+import stepper_link
 import uploader
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
@@ -164,9 +171,9 @@ APERTURE_FEATHER = 0.015
 # position and scale it to the frame, so the anatomy pans like a C-arm.
 #
 # The camera position arrives as an (x_cm, y_cm) location measured in centimetres
-# from an origin point. How it's produced (a separate engineer's motion
-# controller) is not this module's concern — it's pushed in via POST /api/position
-# and lives in state["pos_x_cm"] / state["pos_y_cm"].
+# from an origin point, and lives in state["pos_x_cm"] / state["pos_y_cm"]. With
+# the stepper stage attached (stepper_link.py) the stage reports it as it moves;
+# without one, the on-screen controls and POST /api/position set it directly.
 #
 # Calibrated against frontal_master.png (867×1275), a plain no-contrast frontal
 # torso projection, shoulders → proximal femurs. Retune these four values if
@@ -433,6 +440,7 @@ state = {
     "lateral": False,       # show the lateral camera instead of the main one
     "cameras": 0,           # read-only: how many cameras are attached right now
     "lateral_available": False,  # read-only: a distinct lateral camera is attached
+    "stepper": False,       # read-only: the stepper stage is connected and drives the position
 }
 
 # How often to retry opening the camera while none is attached (seconds). A
@@ -1135,6 +1143,9 @@ def api_position():
     omitting it leaves the current zoom unchanged. A position past the
     anatomy's edges is brought back to them (clamp_position) - the field can
     go no further - and the returned state carries the position as applied.
+    With the stepper stage attached, the axes it drives are sent to it as a
+    goal instead: the returned state shows where the camera is now, and the
+    position follows the stage as it gets there.
     '''
     data = request.get_json(silent=True) or {}
     x = data.get("x", request.values.get("x"))
@@ -1148,8 +1159,7 @@ def api_position():
     except (TypeError, ValueError):
         return jsonify({"error": "provide numeric x and y (cm), optional z (cm)"}), 400
     with state_lock:
-        state["pos_x_cm"], state["pos_y_cm"], state["pos_z_cm"] = clamp_position(
-            x, y, state["pos_z_cm"] if z is None else z)
+        _move_locked(clamp_position(x, y, state["pos_z_cm"] if z is None else z))
         snap = dict(state)
     return jsonify(snap)
 
@@ -2792,10 +2802,71 @@ PAN_BUTTONS = {"xm": (0, -1), "xp": (0, 1), "ym": (1, -1), "yp": (1, 1),
                "zm": (2, -1), "zp": (2, 1)}
 
 
+POS_KEYS = ("pos_x_cm", "pos_y_cm", "pos_z_cm")
+
+# ── The stepper stage ─────────────────────────────────────────────────────────
+# When the stepper stage is attached (stepper_link.py), it is the source of
+# truth for the axes it drives: the controls below send it a goal, and the
+# position - so the anatomy background - follows its reports as it moves, the
+# same way it follows the stage's own jog buttons. Axes it does not drive, and
+# everything when no stage is attached, move the picture directly as before.
+STEPPER_PORT = "auto"   # --stepper PORT picks one, --no-stepper turns it off
+stepper = None          # the StepperLink, once started
+
+
+def _stage_axes():
+    '''The axes (0, 1, 2) the stage drives right now; () with no stage.'''
+    return stepper.driven_axes() if stepper is not None else ()
+
+
+def _move_locked(pos):
+    '''Move the shared position to pos, (x, y, z) cm already inside the
+    anatomy's edges (the caller holds state_lock). Axes the stage drives go to
+    it as a goal and the picture follows its reports; the rest move now.'''
+    driven = _stage_axes()
+    if driven and not stepper.send_goal_cm(
+            [pos[a] if a in driven else None for a in range(3)]):
+        driven = ()     # it just dropped off: move the picture instead
+    for a, key in enumerate(POS_KEYS):
+        if a not in driven:
+            state[key] = pos[a]
+
+
+def _heading_locked():
+    '''Where the position is headed: a stage axis still driving to a goal
+    counts as there already, so quick taps add up instead of each starting
+    from wherever the camera has got to.'''
+    pos = [state[k] for k in POS_KEYS]
+    if _stage_axes():
+        for a, goal in enumerate(stepper.pending_goal()):
+            if goal is not None:
+                pos[a] = goal
+    return pos
+
+
+def on_stage_position(cm, axes):
+    '''A position report from the stage (its thread): the driven axes take
+    the stage's position, kept inside the anatomy's edges like any other.'''
+    with state_lock:
+        pos = [cm[a] if axes[a] else state[key] for a, key in enumerate(POS_KEYS)]
+        state["pos_x_cm"], state["pos_y_cm"], state["pos_z_cm"] = clamp_position(*pos)
+
+
+def on_stage_status(connected):
+    with state_lock:
+        state["stepper"] = connected
+
+
+def start_stepper(port):
+    '''Start looking for the stage on port ("auto" = any ttyACM/ttyUSB).'''
+    global stepper
+    stepper = stepper_link.StepperLink(on_stage_position, on_stage_status,
+                                       port=port).start()
+
+
 def _pan_locked(axis, direction):
     '''One pan/zoom step of the shared position (the caller holds state_lock).'''
-    state["pos_x_cm"], state["pos_y_cm"], state["pos_z_cm"] = pan_step(
-        (state["pos_x_cm"], state["pos_y_cm"], state["pos_z_cm"]), axis, direction)
+    _move_locked(pan_step(_heading_locked(), axis, direction))
 
 
 def apply_button(kind, name):
@@ -3652,6 +3723,10 @@ if __name__ == "__main__":
             print(describe_cameras()); sys.exit(0)
         if a in ("--main", "--lateral"):
             role_args[a[2:]] = args[i + 1]; i += 2; continue
+        if a == "--stepper":       # the stepper stage's serial port (default: auto)
+            STEPPER_PORT = args[i + 1]; i += 2; continue
+        if a == "--no-stepper":    # never look for a stepper stage
+            STEPPER_PORT = None; i += 1; continue
         cam_index = int(a); i += 1
 
     # --main/--lateral bind a view to the USB PORT a camera is plugged into and
@@ -3693,6 +3768,8 @@ if __name__ == "__main__":
         daemon=True)
     flask_thread.start()
     uploads.start()   # auto-upload finished recordings to the portal library
+    if STEPPER_PORT:
+        start_stepper(STEPPER_PORT)   # the camera stage, whenever it is plugged in
     print("Control panel:  %s://<this-machine-ip>:%d/" % (scheme, port))
     if use_https:
         print("(self-signed cert — your browser will show a one-time "
