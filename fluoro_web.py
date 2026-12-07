@@ -261,6 +261,17 @@ _V4L2_CAP_DEVICE_CAPS = 0x80000000
 # nodes filters it out on every model without listing each driver.
 _CAMERA_BUS = "usb-"
 
+# The capture backend every camera is opened with. V4L2 is Linux's - the Pi's -
+# and exists only there: OpenCV on Windows has no V4L2 at all, so asking for it
+# left a Windows PC with no camera, ever. Windows gets DirectShow, its own
+# camera API; anywhere else OpenCV picks.
+if sys.platform.startswith("linux"):
+    CAMERA_API = cv.CAP_V4L2
+elif sys.platform == "win32":
+    CAMERA_API = cv.CAP_DSHOW
+else:
+    CAMERA_API = cv.CAP_ANY
+
 
 def _querycap(path):
     '''Ask one /dev/video* node what it is, or None if it will not answer.
@@ -3058,19 +3069,19 @@ def run_simulation(cam_index, show_window):
     reads the shared toggle state once per frame via get_state_snapshot(), so the
     web buttons and the keyboard shortcuts drive exactly the same behaviour.
 
-    cam_index   : int | None — V4L2 device index named on the command line;
+    cam_index   : int | None — camera index named on the command line;
                   None means "discover the cameras" (the normal case)
     show_window : bool — open the on-screen FLUORO window (False = web preview only)
     '''
     def open_camera(cam):
         '''Open one camera record, or None if it will not open.
 
-        Opens by V4L2 device index, which is what the backend has always been
-        given here; the port -> index lookup already happened in the scan.
+        Opens by device index with this platform's backend (CAMERA_API - V4L2
+        on the Pi); the port -> index lookup already happened in the scan.
         Returning None rather than a dead VideoCapture lets the loop fall
         through to the "no camera" placeholder and retry the open later.
         '''
-        c = cv.VideoCapture(cam["index"], cv.CAP_V4L2)
+        c = cv.VideoCapture(cam["index"], CAMERA_API)
         if not c.isOpened():
             c.release()
             return None

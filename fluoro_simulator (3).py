@@ -33,6 +33,7 @@ from __future__ import print_function
 import numpy as np                          # Array operations used for image data (frames are numpy arrays)
 import cv2 as cv                            # OpenCV — all camera capture, image processing, and display
 import os                                   # Used to build the overlay image path relative to this script
+import sys                                  # Used to pick the camera backend for this platform
 from multiprocessing.pool import ThreadPool # Thread pool for parallel frame processing across CPU cores
 from collections import deque              # Double-ended queue used as a FIFO buffer of pending frame tasks
 import threading                            # Imported for thread-safety (not directly used but available)
@@ -287,8 +288,9 @@ def create_capture(source=0):
     source: <int> or '<int>|<filename>|synth [:<param_name>=<value> [:...]]'
 
     Parses the source string to separate the device/filename from optional
-    parameters (e.g. size=640x480), opens the camera using the V4L2 backend
-    (Linux), and optionally sets the capture resolution.
+    parameters (e.g. size=640x480), opens the camera with this platform's
+    backend (V4L2 on Linux, DirectShow on Windows), and optionally sets the
+    capture resolution.
     '''
     source = str(source).strip()
 
@@ -313,8 +315,16 @@ def create_capture(source=0):
     # Parse any remaining 'key=value' pairs after the device identifier.
     params = dict(s.split('=') for s in chunks[1:])
 
-    # Open the capture using the V4L2 backend — required for Linux webcams.
-    cap = cv.VideoCapture(source, cv.CAP_V4L2)
+    # Open the capture with this platform's camera backend: V4L2 on Linux (the
+    # Pi), DirectShow on Windows — OpenCV has no V4L2 there, so asking for it
+    # meant the camera never opened — and OpenCV's own choice anywhere else.
+    if sys.platform.startswith("linux"):
+        backend = cv.CAP_V4L2
+    elif sys.platform == "win32":
+        backend = cv.CAP_DSHOW
+    else:
+        backend = cv.CAP_ANY
+    cap = cv.VideoCapture(source, backend)
 
     # If a 'size' parameter was provided (e.g. size=1280x720), apply it.
     if 'size' in params:

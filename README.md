@@ -1,48 +1,52 @@
 # FluoroSim
 
-A real-time **fluoroscopy simulator** built on OpenCV. It takes a live camera feed and processes it to mimic the look of an X-ray fluoroscopy image — inverted grayscale with background subtraction, an anatomical overlay, and an optional foot-pedal trigger — for training and demonstration purposes.
+A real-time **fluoroscopy simulator** built on OpenCV. It turns a live camera feed into a fluoroscopy-style image: the camera's view is composited over X-ray anatomy, panned and zoomed to the camera's position, and cut to a flat-panel field, with an optional foot-pedal trigger. It is for training and demonstration.
 
 Originally presented at **SIR 2018** (Society of Interventional Radiology).
 
 Based on the OpenCV [`video_threaded.py`](https://github.com/opencv/opencv/tree/master/samples/python) multithreaded video-processing sample.
 
+> **Run `fluoro_web.py`.** It is the simulator: the Pi runs it (through
+> `launch_fluoro.sh`), and all current work happens there.
+> `fluoro_simulator (3).py` is the original standalone script, kept for
+> reference (see **The original standalone script** near the end). It hasn't
+> changed since June 2026 and has none of the newer features.
+
 ## What it does
 
-The simulator captures frames from a webcam and, in real time:
+The simulator captures frames from one or two USB cameras and, in real time:
 
-- **Converts to grayscale** and applies an inverted background subtraction (`absdiff` + `bitwise_not`) so that bright/empty areas read as the dark "fluoro" background and objects appear as the X-ray would render them.
-- **Blends an anatomical overlay** image (`skel.jpg`) into the masked background region, simulating skeletal/anatomy underneath the live scene.
-- **Equalizes the histogram** to boost contrast.
-- **Gates capture on a foot pedal** (USB foot switch) so frames are only processed while the pedal is held — mimicking a fluoroscopy unit that only images while the pedal is pressed.
-- **Runs frame processing across a thread pool** (one task per CPU) to keep the display responsive.
-- Displays everything full-screen in a window named `FLUORO`, with an optional on-screen HUD listing the active modes and key bindings.
+- **Composites each frame over anatomy by attenuation.** The anatomy image (`frontal_master.png`) darkens wherever an object shows up in the camera's view, the way the object would absorb X-rays: bone reads darker than tissue, and an instrument darkest of all.
+- **Pans and zooms the anatomy to the camera's position** (X, Y and Z in cm), set from the on-screen controls, the keys, the web panel or the stepper stage that moves the camera.
+- **Cuts the picture to a flat-panel field**, as on GE's OEC display.
+- **Gates capture on a foot pedal** in Pedal mode: frames are taken only while the pedal is held, and the fluoro time counts the beam-on time.
+- **Shows a lateral view** beside the frontal one when a second camera is attached, against `lateral_master.png`.
+- **Records sessions** for playback in the Library tab. On a provisioned Pi, finished recordings upload to the customer's portal library.
+- **Serves a web control panel** for a phone, tablet or browser, reachable remotely through the customer portal.
+
+The on-screen UI is styled after GE's OEC C-arm display, in fullscreen and windowed layouts (see **Fullscreen and windowed layouts**).
 
 ## Requirements
 
-- **Python 3** (the code keeps Python 2/3 compatibility imports but targets Python 3)
-- [OpenCV](https://pypi.org/project/opencv-python/) (`cv2`)
-- [NumPy](https://pypi.org/project/numpy/)
-- A **webcam / video capture device**
-- **Linux** is assumed for full functionality:
-  - Camera capture uses the V4L2 backend (`cv.CAP_V4L2`).
-  - The foot pedal path is a Linux input device (`/dev/input/by-id/usb-PCsensor-FootSwitch-event-kbd`).
-- An overlay image named **`skel.jpg`** placed in the same directory as the script. This file is included in the repository root (`fluoro_simulator/skel.jpg`) — an AP lumbar spine X-ray used as the anatomical background overlay.
+- **Python 3**
+- [OpenCV](https://pypi.org/project/opencv-python/) (`cv2`), [NumPy](https://pypi.org/project/numpy/) and [Flask](https://pypi.org/project/Flask/)
+- A **USB webcam** (two for the lateral view)
+- **Linux** (a Raspberry Pi) for the full setup: camera roles by USB port, the touch panel and mirror monitor, and auto-start. It also runs on **Windows** for development; see **Running on Windows**.
+- [pyserial](https://pypi.org/project/pyserial/), only for the stepper stage
 
 Install dependencies:
 
 ```bash
-pip install opencv-python numpy
+pip install opencv-python numpy flask
 ```
 
 ## Usage
 
 ```bash
-python "fluoro_simulator (3).py" [<video device number>]
+python fluoro_web.py [<camera number>]
 ```
 
-- `<video device number>` is optional and defaults to `0` (the first camera). Pass `1`, `2`, etc. to select a different device.
-
-Make sure `skel.jpg` is in the same folder as the script before running, or it will raise a `FileNotFoundError`.
+This opens the `FLUORO` window (fullscreen; press `4` for a normal window) and serves the web control panel on port 5000. Leave out the camera number to let the simulator find its cameras. On the Pi, `launch_fluoro.sh` starts it, normally as a service (see **Running as a service**). Every option is listed under **Command-line options** below.
 
 ## Keyboard shortcuts
 
@@ -50,52 +54,79 @@ Make sure `skel.jpg` is in the same folder as the script before running, or it w
 |-----------|-----------------------------------------------------|
 | `ESC`     | Exit                                                |
 | `Space`   | Toggle pedal mode (require pedal to capture frames) |
-| `1`       | Toggle background subtraction                       |
-| `2`       | Toggle anatomy overlay                              |
+| `b`       | The foot pedal types `b`; hold it to capture        |
+| `2` / `5` | Toggle the anatomy overlay (off = full raw video)   |
 | `3`       | Fullscreen                                          |
 | `4`       | Windowed mode                                       |
-| `5`       | Toggle the anatomy overlay (off = full raw video)   |
 | `6`       | Toggle histogram equalization                       |
 | `7`       | Toggle the HUD (on-screen text display)             |
-| `b`       | The foot pedal types `b`; hold it to capture        |
+| `a` / `d` | Pan X − / +                                         |
+| `w` / `s` | Pan Y − / +                                         |
+| `q` / `e` | Zoom in / out (Z − / +)                             |
 
 > When **pedal mode** is on, frames are only captured while the pedal is held (or the `b` key is pressed). When it's off, the simulator captures continuously.
 >
-> Keys `2` and `5` both toggle the overlay. With the overlay **off**, the simulator shows the full raw video with the bright/white areas intact (nothing removed).
+> With the overlay **off**, the simulator shows the full raw video with the bright/white areas intact (nothing removed).
 
-## Web control panel (`fluoro_web.py`)
+## Running on Windows
 
-`fluoro_web.py` runs the same simulation (the fullscreen `FLUORO` window and the keyboard shortcuts above) **and** serves a small web page so the simulation can be controlled from a phone, tablet, or any browser on the same network — handy for operating the demo from a tablet while the monitor shows the fluoro view.
+FluoroSim is built for the Pi, but it runs on a Windows PC for development:
 
-### What it provides
+```bash
+pip install opencv-python numpy flask
+python fluoro_web.py
+```
+
+- Cameras open through DirectShow, Windows' own camera system. (V4L2, which
+  the Pi uses, exists only on Linux.)
+- Finding cameras by USB port needs Linux, so on Windows the simulator opens
+  camera 0, or the number you give it. If camera 0 is the laptop's own camera,
+  try `python fluoro_web.py 1`. For the same reason `--list-cameras` shows no
+  cameras, saved camera roles have no effect, and the lateral view isn't offered.
+- A camera another app is using (OBSBOT Center, Teams, Zoom, the Camera app)
+  usually won't open, so close those first. If no camera opens at all, check
+  that *Settings → Privacy & security → Camera → Let desktop apps access your
+  camera* is on.
+- The pedal (`b`) works. With no X server to ask whether it is still held, the
+  key's repeats are timed instead.
+- Linux-only: the touch-panel layout and mirror monitor (`displays.py`), the
+  service, and finding the stepper stage automatically. `--stepper COM3` names
+  a Windows serial port (with `pip install pyserial`), but that hasn't been
+  tried.
+
+## Features and options
+
+### Web control panel
+
+Alongside the `FLUORO` window, `fluoro_web.py` serves a small web page so the simulation can be controlled from a phone, tablet, or any browser on the same network — handy for operating the demo from a tablet while the monitor shows the fluoro view. It has:
 
 - A **live preview** (MJPEG stream) of the processed feed.
-- On/off **toggle buttons** mirroring the keyboard shortcuts: Overlay, Equalize, HUD, Pedal mode, and Record. Toggles stay in sync whether you use the web buttons or the keyboard.
-- **Fullscreen / Windowed** buttons that control both the `FLUORO` popup window on the computer **and** the live preview in your browser, plus a **Quit** button.
+- On/off **toggles** mirroring the keyboard shortcuts (Overlay, Equalize, HUD, Pedal mode and Record), plus the direction pad, the Z rocker and the Lateral view switch. They stay in sync whether you use the web page, the screen or the keyboard.
+- **Fullscreen / Windowed** buttons that control both the `FLUORO` window on the computer **and** the live preview in your browser, plus **Stop / Start**: Stop puts the simulator in standby (camera released, `FLUORO` window closed) while the web server keeps running, so Start can bring it back remotely.
 
-### Requirements
-
-In addition to the base requirements, install Flask:
+### Command-line options
 
 ```bash
-pip install flask
+python fluoro_web.py [<camera number>] [--port 5000] [--host 0.0.0.0] [--no-window] [--http]
+                     [--screen WxH[+X+Y]] [--stepper PORT | --no-stepper]
 ```
 
-### Usage
-
-```bash
-python fluoro_web.py [<video device number>] [--port 5000] [--no-window] [--http]
-```
-
-- `<video device number>` — open this V4L2 device index and nothing else.
-  Omit it (the normal case) to let the simulator discover its cameras and assign
-  them by port — see **Two cameras** below.
+- `<camera number>` — open this camera and nothing else.
+  Omit it (the normal case on the Pi) to let the simulator discover its cameras
+  and assign them by port — see **Two cameras** below.
 - `--port` — web server port (default `5000`).
+- `--host` — address to serve on (default `0.0.0.0`; `127.0.0.1` = this machine
+  only, as on tunneled Pis).
 - `--no-window` — run web-only, without the on-screen `FLUORO` window.
 - `--http` — force plain HTTP even if a TLS cert is present.
+- `--screen` — compose the fullscreen UI natively at the display's resolution,
+  and optionally where that display sits; `launch_fluoro.sh` passes it (see
+  **Touch panel and a mirror monitor**).
 - `--list-cameras` — print the attached cameras, their USB ports and which view
   each one drives, then exit.
 - `--main <port>` / `--lateral <port>` — bind a view to a USB port and save it.
+- `--stepper PORT` / `--no-stepper` — name the stepper stage's serial port, or
+  never look for one (see **Stepper stage**).
 
 Then open `https://<this-machine-ip>:<port>/` in a browser (or `http://…` if running without a cert).
 
@@ -350,8 +381,9 @@ The browser will show a one-time "not private" warning for the self-signed cert 
 `pi_setup/fluorosim.service` is a systemd **user** unit that runs `launch_fluoro.sh`
 under supervision: the simulator starts automatically at boot (once the desktop
 session is up) and restarts itself within a few seconds if it crashes. A deliberate
-quit (the web panel's **Quit** button or `ESC` on the `FLUORO` window) stays stopped —
-only crashes trigger a restart.
+quit (`ESC` on the `FLUORO` window) stays stopped — only crashes trigger a
+restart. The web panel's **Stop** only puts the simulator in standby; **Start**
+brings it back.
 
 Install on a new machine:
 
@@ -392,8 +424,26 @@ On tunneled customer devices, `launch_fluoro.sh` starts the panel with
 at the edge (the panel itself has no auth). For a LAN-only demo machine, run
 `python3 fluoro_web.py` directly — it still binds `0.0.0.0:5000` by default.
 
+## The original standalone script
+
+`fluoro_simulator (3).py` is the simulator as it was before `fluoro_web.py`:
+one camera, no web panel and no anatomy masters. It is kept for reference and
+is no longer updated.
+
+```bash
+python "fluoro_simulator (3).py" [<camera number>]
+```
+
+- It converts each frame to grayscale, applies an inverted background
+  subtraction (`absdiff` + `bitwise_not`) and blends the `skel.jpg` overlay
+  (an AP lumbar spine X-ray) into the background. `skel.jpg` must be next to
+  the script, or it raises a `FileNotFoundError`.
+- Its keys match the table above, except that `1` toggles the background
+  subtraction and there is no pan or zoom.
+- It opens the camera the same way: V4L2 on Linux, DirectShow on Windows.
+
 ## Notes
 
-- Tuning knobs live near the top of the processing code: the background mask cutoff (`MASK_THRESHOLD` / `mask_threshold`), the running-background accumulation weight (`ALPHA` / `alpha`), and the overlay blend weights (bright areas 30% video / 70% overlay; vasculature 60% video / 40% overlay).
+- Tuning knobs live near the top of `fluoro_web.py`: the field shape (`APERTURE_*`), the anatomy tone mapping (`MASTER_*`), the pan/zoom calibration (`PX_PER_CM`, `ORIGIN_PX`) and the attenuation model (`ATTEN_GAMMA`, `ILLUM_*`).
 - The `FLUORO` window opens full-screen by default; use `4` to drop into a normal window.
 - This is a demonstration/training tool and is **not** a medical device.
