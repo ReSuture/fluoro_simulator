@@ -10,7 +10,7 @@ import re
 
 class CameraManager:
 
-    def __init__(self):
+    def __init__(self, stepperSpeed=1):
         self.ser = ArduinoSerial()
 
         self.location = CameraLocation(mappingValue=10)
@@ -18,6 +18,8 @@ class CameraManager:
         rootDir = os.getcwd()    
         self.mover = MoveCamera(obsbotLibLoc=rootDir + "/c-lib/build/libobsbot-cli.so",
                                 libdevLoc=rootDir + "/c-lib/third_party/obsbot-sdk/lib/linux/arm64/libdev.so")
+
+        self.stepperSpeed = stepperSpeed
 
         receivedThread = threading.Thread(target=self.checkForRecived)
         receivedThread.daemon = True
