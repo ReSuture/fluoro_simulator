@@ -23,21 +23,39 @@ class MoveCamera:
         except OSError:
             raise Exception("The libdev library only works on linux")
 
-        # devicesWrapper() returns 1 when it finds a camera (after a 5 s scan)
-        self.obsbotLib.devicesWrapper.restype = ct.c_int
-        if not self.obsbotLib.devicesWrapper():
-            raise RuntimeError("No OBSBOT camera found")
-        self.obsbotLib.hdrWrapper(ct.c_int(1))
+        # These report back: 0 = the camera took it, -100 = no camera,
+        # -101 = not on this model, anything else = the SDK's error (e.g. busy)
+        for name in ("devicesWrapper", "deviceGeneration", "gimbalAngleWrapper", "zoomWrapper"):
+            getattr(self.obsbotLib, name).restype = ct.c_int
 
-        self.obsbotLib.whiteBalanceWrapper(ct.c_int(0), ct.c_int(0))
-        
-        self.obsbotLib.exposureWrapper(ct.c_int(0), ct.c_bool(True))    
+        # The camera may be missing now, or drop off USB and come back later:
+        # the library follows it, and ensureSetup() re-applies the settings to
+        # each new connection. devicesWrapper() scans for 5 s.
+        self.generation = 0
+        if self.obsbotLib.devicesWrapper():
+            self.ensureSetup()
+        else:
+            print("MoveCamera: no OBSBOT camera yet - it is taken up when plugged in", flush=True)
 
-    # move camrea angle to the given angle
+    # which camera connection is current: 0 = none, else changes on each reconnect
+    def connection(self):
+        return self.obsbotLib.deviceGeneration()
+
+    # apply the camera settings once per connection; returns connection()
+    def ensureSetup(self):
+        gen = self.connection()
+        if gen and gen != self.generation:
+            self.obsbotLib.hdrWrapper(ct.c_int(1))
+            self.obsbotLib.whiteBalanceWrapper(ct.c_int(0), ct.c_int(0))
+            self.obsbotLib.exposureWrapper(ct.c_int(0), ct.c_bool(True))
+            self.generation = gen
+        return gen
+
+    # move camrea angle to the given angle; returns 0 when the camera took it
     def moveCameraTo(self, location:tuple):
         self.cameraAngle = tuple(location)
         self.cameraAngleCheck()   # keep it in range before it is sent, not after
-        self.obsbotLib.gimbalAngleWrapper(ct.c_double(self.cameraAngle[1]), ct.c_double(self.cameraAngle[0]))
+        return self.obsbotLib.gimbalAngleWrapper(ct.c_double(self.cameraAngle[1]), ct.c_double(self.cameraAngle[0]))
     
     # move camera in a given direction
     def moveCamera(self, direction:str, panRate=1): 
@@ -89,7 +107,7 @@ class MoveCamera:
 
     # sets the zoom of the camera
     def setZoom(self, zoomLevel):
-        self.obsbotLib.zoomWrapper(ct.c_double(1 + (zoomLevel/100)))
+        return self.obsbotLib.zoomWrapper(ct.c_double(1 + (zoomLevel/100)))
 
     # sets the focus of the camrea if autofocus is turned off
     def setFocus(self, focusLevel):

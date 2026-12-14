@@ -2830,6 +2830,59 @@ stepper = None          # the StepperLink, once started
 # when it cannot start; the keys then move only the picture, as before.
 camera_manager = None
 _camera_manager_started = False
+camera_hw_lock = threading.Lock()   # one call into the camera/stage at a time
+
+# The gimbal's pan follows the X position, whatever moved it (keys, the touch
+# D-pad, the web panel, a typed position): X+ turns the camera right. Negative
+# gimbal angles look right; the gimbal turns -129..129 degrees.
+GIMBAL_DEG_PER_CM = 2.0     # X +-15 cm (the edges at Z 0) -> +-30 degrees
+GIMBAL_MIN_STEP_DEG = 0.5   # smaller changes are not sent
+GIMBAL_FOLLOW_SEC = 0.1     # how often the follower looks
+
+
+def gimbal_pan_for(x_cm):
+    return max(-129.0, min(129.0, -GIMBAL_DEG_PER_CM * float(x_cm)))
+
+
+_gimbal_last_rc = 0
+
+
+def gimbal_follow_step(mover, sent):
+    '''One look: send the pan angle for the current X if it changed, the camera
+    reconnected, or the last send was refused (busy). `sent` is the last
+    (angle, connection) the camera took, or None; returns the new one.'''
+    global _gimbal_last_rc
+    with state_lock:
+        x = state["pos_x_cm"]
+    target = gimbal_pan_for(x)
+    gen = mover.ensureSetup()       # re-applies the settings after a reconnect
+    if not gen:
+        return None                 # no camera now: send again once it is back
+    if sent is not None and sent[1] == gen and abs(sent[0] - target) < GIMBAL_MIN_STEP_DEG:
+        return sent
+    rc = mover.moveCameraTo((target, mover.cameraAngle[1]))
+    if rc != _gimbal_last_rc:
+        _gimbal_last_rc = rc
+        if rc not in (0, -101):
+            print(f"Gimbal: pan {target:.1f} deg refused ({rc}); retrying", flush=True)
+    if rc == 0 or rc == -101:       # taken, or this model cannot pan: done
+        return (target, gen)
+    return sent                     # busy etc.: the next look tries again
+
+
+def start_gimbal_follower(m):
+    def run():
+        sent = None
+        while True:
+            try:
+                with camera_hw_lock:
+                    sent = gimbal_follow_step(m.mover, sent)
+                m.location.pan = m.mover.cameraAngle[0]
+            except Exception as e:
+                print(f"Gimbal follower: {e}", flush=True)
+                time.sleep(2)
+            time.sleep(GIMBAL_FOLLOW_SEC)
+    threading.Thread(target=run, name="gimbal-follow", daemon=True).start()
 
 
 def start_camera_manager():
@@ -2844,11 +2897,13 @@ def start_camera_manager():
             from CameraManager import CameraManager
             m = CameraManager()
             if m.mover is not None:
-                m.mover.moveCamera("center")   # start centred, zoom reset
+                with camera_hw_lock:
+                    m.mover.moveCamera("center")   # start centred, zoom reset
+                start_gimbal_follower(m)
             camera_manager = m
-            print("Camera hardware control ready")
+            print("Camera hardware control ready", flush=True)
         except Exception as e:
-            print(f"Camera hardware control off: {e}")
+            print(f"Camera hardware control off: {e}", flush=True)
     threading.Thread(target=run, name="camera-manager", daemon=True).start()
 
 
@@ -2859,9 +2914,10 @@ def camera_hardware(action, *args):
     if m is None:
         return
     try:
-        getattr(m, action)(*args)
+        with camera_hw_lock:
+            getattr(m, action)(*args)
     except Exception as e:
-        print(f"Camera hardware: {action}{args} failed: {e}")
+        print(f"Camera hardware: {action}{args} failed: {e}", flush=True)
 
 
 def _stage_axes():
@@ -3702,10 +3758,10 @@ def run_simulation(cam_index, show_window):
     os._exit(0)
 
 
-# Keys that also move the camera hardware: key -> (CameraManager method, arg)
+# Keys that also move the camera hardware: key -> (CameraManager method, arg).
+# The gimbal's pan is not here: it follows the X position (gimbal_follow_step).
 HARDWARE_KEYS = {
     ord('a'): ("moveX", "-"), ord('d'): ("moveX", "+"),
-    ord('w'): ("movePan", "-"), ord('s'): ("movePan", "+"),
     ord('q'): ("moveZoom", "-"), ord('e'): ("moveZoom", "+"),
 }
 

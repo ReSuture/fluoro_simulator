@@ -16,12 +16,40 @@ using namespace std;
 extern "C"
 {
 
-// The camera found by devicesWrapper(), or none. Every wrapper below returns
-// without doing anything while there is no camera: calling through a null
-// Device crashed the whole Python process (segfault) when none was plugged in.
-// The shared_ptr keeps the Device alive even if the SDK drops it from its list.
+// The camera, or none. Every wrapper below returns without doing anything
+// while there is no camera: calling through a null Device crashed the whole
+// Python process (segfault) when none was plugged in.
 static shared_ptr<Device> devHolder;
 Device* dev = nullptr;
+static int devGeneration = 0;     // +1 each time a (re)connected camera is taken up
+
+// Follow the SDK's device list. When the camera drops off USB and comes back,
+// the SDK makes a new Device for it; holding on to the old one sent every
+// later command to a dead handle. Returns true while there is a camera.
+static bool refreshDev()
+{
+    list<shared_ptr<Device>> devs = Devices::get().getDevList();
+    if (devs.empty())
+    {
+        devHolder.reset();
+        dev = nullptr;
+        return false;
+    }
+    if (devs.front() != devHolder)
+    {
+        devHolder = devs.front();
+        dev = devHolder.get();
+        devGeneration++;
+    }
+    return true;
+}
+
+// Which camera connection is current: 0 = none, otherwise a number that
+// changes whenever the camera is (re)connected (so the caller can resend).
+int deviceGeneration()
+{
+    return refreshDev() ? devGeneration : 0;
+}
 
 static string productName(ObsbotProductType type)
 {
@@ -106,7 +134,7 @@ static bool supportsZoom(ObsbotProductType type)
 
 string getSerialNumber()
 {
-    if (!dev)
+    if (!refreshDev())
     {
         return "";
     }
@@ -116,48 +144,46 @@ string getSerialNumber()
 // Returns 1 when a camera was found, 0 when not.
 int devicesWrapper()
 {
+    cout << unitbuf;    // write messages out at once (stdout is a log file)
     Devices &devices = Devices::get();
     devices.setEnableMdnsScan(true);
 
     this_thread::sleep_for(chrono::milliseconds(5000));
 
-    list<shared_ptr<Device>> devs = devices.getDevList();
-
-    if (!devs.empty())
+    if (refreshDev())
     {
-        devHolder = devs.front();
-        dev = devHolder.get();
         return 1;
     }
     cout << "Libdev.so: Please connect Camera" << endl;
     return 0;
 }
 
-void gimbalAngleWrapper(double pitch, double yaw)
+// Returns 0 when the camera took the command, -100 without a camera, -101 when
+// the model has no gimbal angle control, else the SDK's error (e.g. busy).
+int gimbalAngleWrapper(double pitch, double yaw)
 {
-    if (!dev)
+    if (!refreshDev())
     {
-        return;
+        return -100;
     }
     if (!supportsGimbalAngle(dev->productType()))
     {
         cout << "Libdev.so: Gimbal angle control not supported for this device.\n";
+        return -101;
     }
-    else
+    double roll = 0;
+    int32_t rc = dev->aiSetGimbalMotorAngleR(static_cast<float>(pitch),
+        static_cast<float>(yaw), static_cast<float>(roll));
+    if (rc != RM_RET_OK)
     {
-        double roll = 0;
-        int32_t rc = dev->aiSetGimbalMotorAngleR(static_cast<float>(pitch),
-            static_cast<float>(yaw), static_cast<float>(roll));
-        if (rc != RM_RET_OK)
-        {
-            cout << "Libdev.so: Failed to set gimbal angle.\n";
-        }
+        cout << "Libdev.so: Failed to set gimbal angle (" << rc << ").\n";
     }
+    return rc;
 }
 
 void gimbalSpeedWrapper(double pitch, double pan)
 {
-    if (!dev)
+    if (!refreshDev())
     {
         return;
     }
@@ -176,29 +202,29 @@ void gimbalSpeedWrapper(double pitch, double pan)
     }
 }
 
-void zoomWrapper(double zoom)
+// Same return values as gimbalAngleWrapper.
+int zoomWrapper(double zoom)
 {
-    if (!dev)
+    if (!refreshDev())
     {
-        return;
+        return -100;
     }
     if (!supportsZoom(dev->productType()))
     {
         cout << "Libdev.so: Zoom not supported for this device.\n";
+        return -101;
     }
-    else
+    int32_t rc = dev->cameraSetZoomAbsoluteR(static_cast<float>(zoom));
+    if (rc != RM_RET_OK)
     {
-        int32_t rc = dev->cameraSetZoomAbsoluteR(static_cast<float>(zoom));
-        if (rc != RM_RET_OK)
-        {
-            cout << "Libdev.so: Failed to set zoom.\n";
-        }
+        cout << "Libdev.so: Failed to set zoom (" << rc << ").\n";
     }
+    return rc;
 }
 
 void focusWrapper(int focus, bool autoFocus)
 {
-    if (!dev)
+    if (!refreshDev())
     {
         return;
     }
@@ -238,7 +264,7 @@ static bool parseDeviceStatus(const string &value, Device::DevStatus &out)
 // Takes a C string: ctypes cannot pass a std::string across extern "C".
 void deviceStatusWrapper(const char *arg)
 {
-    if (!dev || !arg)
+    if (!arg || !refreshDev())
     {
         return;
     }
@@ -255,7 +281,7 @@ void deviceStatusWrapper(const char *arg)
 
 void hdrWrapper(int arg)
 {
-    if (!dev)
+    if (!refreshDev())
     {
         return;
     }
@@ -273,7 +299,7 @@ void hdrWrapper(int arg)
 
 void whiteBalanceWrapper(int type, int param)
 {
-    if (!dev)
+    if (!refreshDev())
     {
         return;
     }
@@ -286,7 +312,7 @@ void whiteBalanceWrapper(int type, int param)
 
 void exposureWrapper(int shutter_time, bool enable)
 {
-    if (!dev)
+    if (!refreshDev())
     {
         return;
     }
