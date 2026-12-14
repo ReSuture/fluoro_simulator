@@ -2891,29 +2891,31 @@ def gimbal_follow_step(mover, sent):
     return sent                     # busy etc.: the next look tries again
 
 
-# The Arduino stage follows the X position the same way: every control that
-# moves X (keys, touch D-pad, web panel, typed position) sends it the new
-# target, in motor steps (stepper_link.STEPS_PER_CM - a PLACEHOLDER until the
-# stage is calibrated). Y and Z go out as CameraManager last had them.
+# The Arduino stage drives Y and Z: every control that moves them (keys, touch
+# D-pad, web panel, typed position) sends it the new targets, in motor steps
+# (stepper_link.STEPS_PER_CM - a PLACEHOLDER until the stage is calibrated).
+# X is never driven - it only pans the camera (gimbal_follow_step): the x in
+# each message is whatever the Arduino last reported, 0 from the start.
 def stage_follow_step(m, sent):
-    '''One look: send X to the Arduino if its step target changed. `sent` is
-    the last X target sent (steps) or None; returns the new one.'''
+    '''One look: send Y/Z to the Arduino if their step targets changed. `sent`
+    is the last (y, z) sent (steps) or None; returns the new one.'''
     if m.ser is None:
         return None                 # no Arduino (or its link was lost)
     with state_lock:
-        x = state["pos_x_cm"]
-    tx = stepper_link.cm_to_steps(0, x)
-    if tx == sent:
+        y, z = state["pos_y_cm"], state["pos_z_cm"]
+    target = (stepper_link.cm_to_steps(1, y), stepper_link.cm_to_steps(2, z))
+    if target == sent:
         return sent
     loc = m.location
-    m.ser.sendToArduino(tx, loc.mapLocation(loc.y, loc.LOWTOHIGH),
-                        loc.mapLocation(loc.z, loc.LOWTOHIGH))
-    loc.x = tx / loc.mappingValue   # CameraManager's own idea of X, in its units
-    return tx
+    m.ser.sendToArduino(loc.mapLocation(loc.x, loc.LOWTOHIGH), *target)
+    # CameraManager's own idea of Y/Z, in its units (its reader updates them
+    # from the Arduino's reports the same way)
+    loc.y, loc.z = (v / loc.mappingValue for v in target)
+    return target
 
 
 def start_hardware_follower(m):
-    '''Keep the gimbal's pan and the Arduino's X on the simulator's position.'''
+    '''Keep the gimbal's pan (X) and the Arduino (Y, Z) on the simulator's position.'''
     def run():
         pan_sent = stage_sent = None
         while True:
@@ -3811,8 +3813,8 @@ def run_simulation(cam_index, show_window):
 
 
 # Keys that also move the camera hardware: key -> (CameraManager method, arg).
-# The gimbal's pan and the Arduino's X are not here: they follow the X position
-# from every control (start_hardware_follower), so a/d reach them that way.
+# The gimbal's pan (X) and the Arduino (Y, Z) are not here: they follow the
+# position from every control (start_hardware_follower), keys included.
 HARDWARE_KEYS = {
     ord('q'): ("moveZoom", "-"), ord('e'): ("moveZoom", "+"),
 }

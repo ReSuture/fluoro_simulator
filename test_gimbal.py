@@ -164,7 +164,7 @@ check("q/e still go to the zoom", f.HARDWARE_KEYS.get(ord('q'), ("",))[0] == "mo
 check("a/d no longer send to the stage directly (X drives it)",
       ord('a') not in f.HARDWARE_KEYS and ord('d') not in f.HARDWARE_KEYS)
 
-print("\n6. The Arduino stage follows X from every control")
+print("\n6. The Arduino stage follows Y and Z from every control, never X")
 from Camera.CameraLocation import CameraLocation
 import stepper_link
 
@@ -183,35 +183,59 @@ class FakeManager(object):
         self.location = CameraLocation(mappingValue=10)
 
 
+def set_pos(x, y, z):
+    with f.state_lock:
+        f.state.update(pos_x_cm=float(x), pos_y_cm=float(y), pos_z_cm=float(z))
+
+
 hw = FakeManager()
-steps = lambda cm: stepper_link.cm_to_steps(0, cm)
-set_x(0)
+ys = lambda cm: stepper_link.cm_to_steps(1, cm)
+zs = lambda cm: stepper_link.cm_to_steps(2, cm)
+last = lambda: hw.ser.msgs[-1]
+set_pos(0, 0, 0)
 st = f.stage_follow_step(hw, None)
-check("first look sends X 0", hw.ser.msgs == [(0, 0, 0)], hw.ser.msgs)
+check("first look sends Y 0, Z 0", hw.ser.msgs == [(0, 0, 0)], hw.ser.msgs)
 st = f.stage_follow_step(hw, st)
-check("nothing more while X stays put", len(hw.ser.msgs) == 1, hw.ser.msgs)
-f._handle_key(ord('d'))                       # the keyboard
+check("nothing more while Y and Z stay put", len(hw.ser.msgs) == 1, hw.ser.msgs)
+n = len(hw.ser.msgs)
+f._handle_key(ord('d'))                       # X+ on the keyboard
+f.apply_button("pan", "xp")                   # X+ on the touch D-pad
+client.post("/api/pan/xp")                    # X+ on the web panel
 st = f.stage_follow_step(hw, st)
-check("keyboard d -> X +5 cm in steps", hw.ser.msgs[-1][0] == steps(5), hw.ser.msgs)
-f.apply_button("pan", "xp")                   # the touch D-pad
+check("X moves (keys, touch, web) send nothing", len(hw.ser.msgs) == n, hw.ser.msgs[n:])
+f._handle_key(ord('s'))                       # Y+ on the keyboard
 st = f.stage_follow_step(hw, st)
-check("touch D-pad X+ -> sent", hw.ser.msgs[-1][0] == steps(10), hw.ser.msgs)
-r = client.post("/api/pan/xm")                # the web panel's D-pad
+with f.state_lock:
+    y_now = f.state["pos_y_cm"]
+check("keyboard s (Y+) -> Y sent in steps", last()[1] == ys(y_now) != 0, (y_now, last()))
+f.apply_button("pan", "ym")                   # Y- on the touch D-pad
 st = f.stage_follow_step(hw, st)
-check("web D-pad X- -> sent", r.status_code == 200 and hw.ser.msgs[-1][0] == steps(5), hw.ser.msgs)
-r = client.post("/api/position", json={"x": -7.5, "y": 0})   # a typed position
+check("touch D-pad Y- -> sent", last()[1] == ys(0), last())
+r = client.post("/api/pan/zm")                # Z- (zoom in) on the web panel
 st = f.stage_follow_step(hw, st)
-check("typed position -> sent", hw.ser.msgs[-1][0] == steps(-7.5), hw.ser.msgs)
-check("X is %g steps per cm (stepper_link.STEPS_PER_CM)" % stepper_link.STEPS_PER_CM[0],
-      steps(1) == round(stepper_link.STEPS_PER_CM[0] * stepper_link.STEPS_SIGN[0]))
-hw.location.y, hw.location.z = 3, -2
-f.apply_button("pan", "xp")
+with f.state_lock:
+    z_now = f.state["pos_z_cm"]
+check("web Z- -> Z sent in steps", r.status_code == 200 and last()[2] == zs(z_now) != 0, (z_now, last()))
+f._handle_key(ord('e'))                       # Z+ on the keyboard
 st = f.stage_follow_step(hw, st)
-check("Y and Z go out as CameraManager has them", hw.ser.msgs[-1][1:] == (30, -20), hw.ser.msgs[-1])
-check("CameraManager's own X is kept in step", abs(hw.location.x * 10 - hw.ser.msgs[-1][0]) < 1e-9,
-      (hw.location.x, hw.ser.msgs[-1]))
+with f.state_lock:
+    z_now = f.state["pos_z_cm"]
+check("keyboard e (Z+) -> sent", last()[2] == zs(z_now), (z_now, last()))
+r = client.post("/api/position", json={"x": 7, "y": -12.5, "z": -10})   # a typed position
+st = f.stage_follow_step(hw, st)
+check("typed position -> Y and Z sent", last()[1:] == (ys(-12.5), zs(-10)), last())
+check("... and x is still never driven", all(msg[0] == 0 for msg in hw.ser.msgs), hw.ser.msgs)
+hw.location.x = 4                             # the Arduino reported x 40
+set_pos(7, 5, 0)
+st = f.stage_follow_step(hw, st)
+check("x repeats what the Arduino last reported", last()[0] == 40, last())
+check("CameraManager's own Y/Z kept in step",
+      (round(hw.location.y * 10), round(hw.location.z * 10)) == last()[1:], (hw.location.y, hw.location.z))
+check("Y/Z are %g steps per cm (stepper_link.STEPS_PER_CM)" % stepper_link.STEPS_PER_CM[1],
+      ys(1) == round(stepper_link.STEPS_PER_CM[1] * stepper_link.STEPS_SIGN[1]))
 hw.ser = None
 check("no Arduino -> nothing sent, no error", f.stage_follow_step(hw, st) is None)
+check("the camera's pan still follows X", f.gimbal_pan_for(7, 0) < 0)
 
 print("\n%d passed, %d failed" % (len(PASSED), len(FAILED)))
 sys.exit(1 if FAILED else 0)

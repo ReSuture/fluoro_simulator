@@ -21,12 +21,13 @@ or, for the running service (until the next reboot):
 Options:  --link PATH         where to put the port (default /tmp/fake-arduino)
           --log FILE          also write the messages to FILE
           --quiet             don't answer (only listen)
-          --steps-per-cm N    to show X in cm (default 20, stepper_link.STEPS_PER_CM)
+          --steps-per-cm N    to show Y and Z in cm (default 20, stepper_link.STEPS_PER_CM)
 
 The message format (ArduinoSerial.sendToArduino):  <x y z X_COM Y_COM Z_COM>
-x is the simulator's X position in motor steps (it follows X from every
-control); y and z are CameraManager units x 10 (mappingValue). The commands
-are s = send position back, h = home, i / j = jog - / +.
+y and z are the simulator's Y and Z positions in motor steps (they follow
+every control); x is never driven (X only pans the camera) - it repeats the
+x last reported. The commands are s = send position back, h = home,
+i / j = jog - / +.
 Linux only (it needs a pseudo-terminal).
 '''
 import argparse
@@ -116,8 +117,8 @@ def main():
                     continue
                 cmds = (parts[3:6] + ["?", "?", "?"])[:3]
                 moved = [a for a, old, new in zip("XYZ", pos, (tx, ty, tz)) if old != new]
-                say("RECV %-28s  target x %d (X %.2f cm) y %d z %d  cmd X %s Y %s Z %s%s" % (
-                    raw, tx, tx / opt.steps_per_cm, ty, tz,
+                say("RECV %-28s  x %d  y %d (Y %.2f cm)  z %d (Z %.2f cm)  cmd X %s Y %s Z %s%s" % (
+                    raw, tx, ty, ty / opt.steps_per_cm, tz, tz / opt.steps_per_cm,
                     *(COMMANDS.get(c, c) for c in cmds),
                     ("  moves " + "".join(moved)) if moved else ""))
                 pos = [tx, ty, tz]          # the sketch moves to the targets first,
