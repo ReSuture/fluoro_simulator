@@ -47,12 +47,16 @@ served over HTTPS (so browsers that force secure connections can reach it). Pass
 Usage:
     python fluoro_web.py [<video device number>] [--port 5000] [--host 0.0.0.0]
                          [--no-window] [--http] [--screen WxH[+X+Y]]
-                         [--stepper PORT | --no-stepper]
+                         [--stepper PORT | --no-stepper] [--arduino PORT]
 
 ``--stepper /dev/ttyACM0`` names the stepper stage's serial port; by default
 the simulator looks for it on any ttyACM/ttyUSB port and keeps looking, so it
 can be plugged in at any time. While it is connected the camera position comes
 from the stage (see stepper_link.py); ``--no-stepper`` never looks for one.
+
+``--arduino /tmp/fake-arduino`` names the port of the Arduino that
+CameraManager.py talks to (the same as setting ARDUINO_PORT); run
+Arduino/fake_arduino.py to stand in for it and see everything sent to it.
 
 ``--screen 1024x600`` composes the fullscreen UI natively at the display's
 resolution (e.g. the WIMAXIT touch monitor): the video is letterboxed instead
@@ -3862,6 +3866,8 @@ if __name__ == "__main__":
             STEPPER_PORT = args[i + 1]; i += 2; continue
         if a == "--no-stepper":    # never look for a stepper stage
             STEPPER_PORT = None; i += 1; continue
+        if a == "--arduino":       # CameraManager's Arduino port (e.g. /tmp/fake-arduino)
+            os.environ["ARDUINO_PORT"] = args[i + 1]; i += 2; continue
         cam_index = int(a); i += 1
 
     # --main/--lateral bind a view to the USB PORT a camera is plugged into and

@@ -1,4 +1,5 @@
 
+import os
 import serial
 import time
 import sys
@@ -45,6 +46,19 @@ class ArduinoSerial:
         # Serial initialization
         ser=None
         print('connecting...')
+        # ARDUINO_PORT (or fluoro_web.py --arduino PORT) names the port to use
+        # instead of the list below - e.g. /tmp/fake-arduino, the stand-in
+        # Arduino from fake_arduino.py. Any pyserial URL works.
+        override = os.environ.get("ARDUINO_PORT")
+        if override:
+            try:
+                ser = serial.serial_for_url(override, baudrate=baud_rate, timeout=0.1)
+                self.serialPortName = override
+                print('connected to ' + override)
+            except Exception as e:
+                print('failed to connect to ' + override + ': ' + str(e))
+            time.sleep(2)
+            return ser
         if sys.platform.startswith('win'):
             portList = ['COM0','COM1','COM2','COM3','COM4','COM5','COM6', 'COM7'] # windows ports
             for p in portList:
