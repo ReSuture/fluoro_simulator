@@ -3236,6 +3236,7 @@ def run_simulation(cam_index, show_window):
     drawn_with = None          # the view settings it was drawn with (see `redraw` below)
 
     camareaManager = CameraManager()
+    camareaManager.mover.moveCamera("center")
 
     while True:
         s = get_state_snapshot()

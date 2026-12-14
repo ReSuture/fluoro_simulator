@@ -50,11 +50,29 @@ class CameraManager:
                                    self.location.mapLocation(self.location.y, self.location.LOWTOHIGH),
                                    self.location.mapLocation(self.location.z, self.location.LOWTOHIGH))
             self.location.x = self.location.x + self.stepperSpeed
+
+            # self.ser.sendToArduino(self.location.mapLocation(self.location.x, self.location.LOWTOHIGH),
+            #                         self.location.mapLocation(self.location.y, self.location.LOWTOHIGH),
+            #                         self.location.mapLocation(self.location.z, self.location.LOWTOHIGH),
+            #                         X_COM="j")
+            
         elif (arg == "-"):
             self.ser.sendToArduino(self.location.mapLocation(self.location.x - self.stepperSpeed, self.location.LOWTOHIGH),
                                    self.location.mapLocation(self.location.y, self.location.LOWTOHIGH),
                                    self.location.mapLocation(self.location.z, self.location.LOWTOHIGH))
             self.location.x = self.location.x - self.stepperSpeed
+
+        # self.ser.sendToArduino(self.location.mapLocation(self.location.x, self.location.LOWTOHIGH),
+        #                             self.location.mapLocation(self.location.y, self.location.LOWTOHIGH),
+        #                             self.location.mapLocation(self.location.z, self.location.LOWTOHIGH),
+        #                             X_COM="i")
+
+        # elif (arg == "s"):
+        #     self.ser.sendToArduino(self.location.mapLocation(self.location.x, self.location.LOWTOHIGH),
+        #                             self.location.mapLocation(self.location.y, self.location.LOWTOHIGH),
+        #                             self.location.mapLocation(self.location.z, self.location.LOWTOHIGH),
+        #                             X_COM="s")
+
         elif (type(arg) != str):
             self.ser.sendToArduino(self.location.mapLocation(arg, self.location.LOWTOHIGH),
                                    self.location.mapLocation(self.location.y, self.location.LOWTOHIGH),
@@ -70,11 +88,27 @@ class CameraManager:
                                     self.location.mapLocation(self.location.y + self.stepperSpeed, self.location.LOWTOHIGH),
                                     self.location.mapLocation(self.location.z, self.location.LOWTOHIGH))
             self.location.y = self.location.x + self.stepperSpeed
+
+            # self.ser.sendToArduino(self.location.mapLocation(self.location.x, self.location.LOWTOHIGH),
+            #                         self.location.mapLocation(self.location.y, self.location.LOWTOHIGH),
+            #                         self.location.mapLocation(self.location.z, self.location.LOWTOHIGH),
+            #                         Y_COM="j")
         elif (arg == "-"):
             self.ser.sendToArduino(self.location.mapLocation(self.location.x, self.location.LOWTOHIGH),
                                     self.location.mapLocation(self.location.y - self.stepperSpeed, self.location.LOWTOHIGH),
                                     self.location.mapLocation(self.location.z, self.location.LOWTOHIGH))
             self.location.y = self.location.x - self.stepperSpeed
+
+            # self.ser.sendToArduino(self.location.mapLocation(self.location.x, self.location.LOWTOHIGH),
+            #                             self.location.mapLocation(self.location.y, self.location.LOWTOHIGH),
+            #                             self.location.mapLocation(self.location.z, self.location.LOWTOHIGH),
+            #                             Y_COM="i")
+
+            # elif (arg == "s"):
+            #     self.ser.sendToArduino(self.location.mapLocation(self.location.x, self.location.LOWTOHIGH),
+            #                             self.location.mapLocation(self.location.y, self.location.LOWTOHIGH),
+            #                             self.location.mapLocation(self.location.z, self.location.LOWTOHIGH),
+            #                             Y_COM="s")
         elif (type(arg) != str):
             self.ser.sendToArduino(self.location.mapLocation(self.location.x, self.location.LOWTOHIGH),
                                     self.location.mapLocation(arg, self.location.LOWTOHIGH),
@@ -89,11 +123,27 @@ class CameraManager:
                                     self.location.mapLocation(self.location.y, self.location.LOWTOHIGH),
                                     self.location.mapLocation(self.location.z + self.stepperSpeed, self.location.LOWTOHIGH))
             self.location.z = self.location.x + self.stepperSpeed
+
+            # self.ser.sendToArduino(self.location.mapLocation(self.location.x, self.location.LOWTOHIGH),
+            #                         self.location.mapLocation(self.location.y, self.location.LOWTOHIGH),
+            #                         self.location.mapLocation(self.location.z, self.location.LOWTOHIGH),
+            #                         Z_COM="j")
         elif (arg == "-"):
             self.ser.sendToArduino(self.location.mapLocation(self.location.x, self.location.LOWTOHIGH),
                                     self.location.mapLocation(self.location.y, self.location.LOWTOHIGH),
                                     self.location.mapLocation(self.location.z - self.stepperSpeed, self.location.LOWTOHIGH))
             self.location.z = self.location.x - self.stepperSpeed
+
+            # self.ser.sendToArduino(self.location.mapLocation(self.location.x, self.location.LOWTOHIGH),
+            #                             self.location.mapLocation(self.location.y, self.location.LOWTOHIGH),
+            #                             self.location.mapLocation(self.location.z, self.location.LOWTOHIGH),
+            #                             Z_COM="i")
+
+            # elif (arg == "s"):
+            #     self.ser.sendToArduino(self.location.mapLocation(self.location.x, self.location.LOWTOHIGH),
+            #                             self.location.mapLocation(self.location.y, self.location.LOWTOHIGH),
+            #                             self.location.mapLocation(self.location.z, self.location.LOWTOHIGH),
+            #                             Z_COM="s")
         elif (type(arg) != str):
             self.ser.sendToArduino(self.location.mapLocation(self.location.x, self.location.LOWTOHIGH),
                                     self.location.mapLocation(self.location.y, self.location.LOWTOHIGH),
