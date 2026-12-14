@@ -69,7 +69,7 @@ class ArduinoSerial:
         time.sleep(2)
         return ser
 
-    def __init__(self, baudRate):
+    def __init__(self, baudRate=115200):
 
         # Each message sent and recived is placed inside arrow brackets to confirm
         # if the message is sent completly
