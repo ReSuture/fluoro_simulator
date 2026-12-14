@@ -60,8 +60,11 @@ check("X+ turns the camera right (negative angle)", f.gimbal_pan_for(5) < 0)
 A5 = f.GIMBAL_DEG_PER_CM * 5    # the angle for 5 cm
 check("X 5 cm -> -%g degrees" % A5, abs(f.gimbal_pan_for(5) + A5) < 1e-9, f.gimbal_pan_for(5))
 check("X- turns it left", f.gimbal_pan_for(-5) > 0)
-check("kept inside the gimbal's +-129 degrees",
-      f.gimbal_pan_for(1000) == -129.0 and f.gimbal_pan_for(-1000) == 129.0)
+check("kept inside +-%g degrees" % f.GIMBAL_MAX_DEG,
+      f.gimbal_pan_for(1000) == -f.GIMBAL_MAX_DEG and f.gimbal_pan_for(-1000) == f.GIMBAL_MAX_DEG)
+check("the limit is +-10 degrees", f.GIMBAL_MAX_DEG == 10.0, f.GIMBAL_MAX_DEG)
+check("at the limit, more X does not turn it further",
+      f.gimbal_pan_for(15) == f.gimbal_pan_for(60) == -f.GIMBAL_MAX_DEG)
 
 print("\n2. Following the position")
 m = FakeMover()
