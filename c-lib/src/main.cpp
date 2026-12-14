@@ -16,7 +16,12 @@ using namespace std;
 extern "C"
 {
 
-Device* dev;
+// The camera found by devicesWrapper(), or none. Every wrapper below returns
+// without doing anything while there is no camera: calling through a null
+// Device crashed the whole Python process (segfault) when none was plugged in.
+// The shared_ptr keeps the Device alive even if the SDK drops it from its list.
+static shared_ptr<Device> devHolder;
+Device* dev = nullptr;
 
 static string productName(ObsbotProductType type)
 {
@@ -101,10 +106,15 @@ static bool supportsZoom(ObsbotProductType type)
 
 string getSerialNumber()
 {
+    if (!dev)
+    {
+        return "";
+    }
     return dev->devSn();
 }
 
-void devicesWrapper()
+// Returns 1 when a camera was found, 0 when not.
+int devicesWrapper()
 {
     Devices &devices = Devices::get();
     devices.setEnableMdnsScan(true);
@@ -115,17 +125,20 @@ void devicesWrapper()
 
     if (!devs.empty())
     {
-        shared_ptr<Device> devp = devs.front();
-        dev = devp.get();
+        devHolder = devs.front();
+        dev = devHolder.get();
+        return 1;
     }
-    else
-    {
-        cout << "Libdev.so: Please connect Camera" << endl;
-    }
+    cout << "Libdev.so: Please connect Camera" << endl;
+    return 0;
 }
 
 void gimbalAngleWrapper(double pitch, double yaw)
 {
+    if (!dev)
+    {
+        return;
+    }
     if (!supportsGimbalAngle(dev->productType()))
     {
         cout << "Libdev.so: Gimbal angle control not supported for this device.\n";
@@ -144,6 +157,10 @@ void gimbalAngleWrapper(double pitch, double yaw)
 
 void gimbalSpeedWrapper(double pitch, double pan)
 {
+    if (!dev)
+    {
+        return;
+    }
     double roll = 0;
     if (!supportsGimbalSpeed(dev->productType()))
     {
@@ -161,6 +178,10 @@ void gimbalSpeedWrapper(double pitch, double pan)
 
 void zoomWrapper(double zoom)
 {
+    if (!dev)
+    {
+        return;
+    }
     if (!supportsZoom(dev->productType()))
     {
         cout << "Libdev.so: Zoom not supported for this device.\n";
@@ -177,6 +198,10 @@ void zoomWrapper(double zoom)
 
 void focusWrapper(int focus, bool autoFocus)
 {
+    if (!dev)
+    {
+        return;
+    }
     int32_t rc = dev->cameraSetFocusAbsolute(focus, autoFocus);
     if (rc != RM_RET_OK)
     {
@@ -210,10 +235,15 @@ static bool parseDeviceStatus(const string &value, Device::DevStatus &out)
     return true;
 }
 
-void deviceStatusWrapper(string arg)
+// Takes a C string: ctypes cannot pass a std::string across extern "C".
+void deviceStatusWrapper(const char *arg)
 {
+    if (!dev || !arg)
+    {
+        return;
+    }
     Device::DevStatus status{};
-    if (!parseDeviceStatus(arg, status))
+    if (parseDeviceStatus(arg, status))
     {
         int32_t rc = dev->cameraSetDevRunStatusR(status);
         if (rc != RM_RET_OK)
@@ -225,6 +255,10 @@ void deviceStatusWrapper(string arg)
 
 void hdrWrapper(int arg)
 {
+    if (!dev)
+    {
+        return;
+    }
     int mode = Device::DevWdrModeNone;
     if (arg == 1)
     {
@@ -239,6 +273,10 @@ void hdrWrapper(int arg)
 
 void whiteBalanceWrapper(int type, int param)
 {
+    if (!dev)
+    {
+        return;
+    }
     int32_t rc = dev->cameraSetWhiteBalanceR(static_cast<Device::DevWhiteBalanceType>(type), param);
     if (rc != RM_RET_OK)
     {
@@ -248,6 +286,10 @@ void whiteBalanceWrapper(int type, int param)
 
 void exposureWrapper(int shutter_time, bool enable)
 {
+    if (!dev)
+    {
+        return;
+    }
 	int32_t rc = dev->cameraSetExposureAbsolute(shutter_time, enable);
 	if (rc != RM_RET_OK)
     {

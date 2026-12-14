@@ -23,7 +23,10 @@ class MoveCamera:
         except OSError:
             raise Exception("The libdev library only works on linux")
 
-        self.obsbotLib.devicesWrapper()
+        # devicesWrapper() returns 1 when it finds a camera (after a 5 s scan)
+        self.obsbotLib.devicesWrapper.restype = ct.c_int
+        if not self.obsbotLib.devicesWrapper():
+            raise RuntimeError("No OBSBOT camera found")
         self.obsbotLib.hdrWrapper(ct.c_int(1))
 
         self.obsbotLib.whiteBalanceWrapper(ct.c_int(0), ct.c_int(0))
@@ -32,8 +35,9 @@ class MoveCamera:
 
     # move camrea angle to the given angle
     def moveCameraTo(self, location:tuple):
-        self.cameraAngle = location
-        self.obsbotLib.gimbalAngleWrapper(ct.c_double(location[1]), ct.c_double(location[0]))
+        self.cameraAngle = tuple(location)
+        self.cameraAngleCheck()   # keep it in range before it is sent, not after
+        self.obsbotLib.gimbalAngleWrapper(ct.c_double(self.cameraAngle[1]), ct.c_double(self.cameraAngle[0]))
     
     # move camera in a given direction
     def moveCamera(self, direction:str, panRate=1): 
@@ -51,8 +55,7 @@ class MoveCamera:
                 self.setZoom(0)
             case _:
                 raise Exception("Please use a valid direction!")
-        self.cameraAngleCheck()
-    
+
     # a check to run to make sure the angle of the camera gimble does not go out of range
     def cameraAngleCheck(self):
         if self.cameraAngle[0] < -129:
@@ -82,7 +85,7 @@ class MoveCamera:
     
     # puts the camera to sleep
     def sleep(self):
-        self.obsbotLib.deviceStatusWrapper(ct.c_char_p("sleep"))
+        self.obsbotLib.deviceStatusWrapper(ct.c_char_p(b"sleep"))
 
     # sets the zoom of the camera
     def setZoom(self, zoomLevel):

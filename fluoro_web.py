@@ -85,8 +85,6 @@ import struct
 import threading
 import traceback
 
-from CameraManager import CameraManager
-
 try:
     import fcntl          # Linux only: used to ask V4L2 what each device is
 except ImportError:       # pragma: no cover - non-Linux dev boxes
@@ -2823,8 +2821,44 @@ POS_KEYS = ("pos_x_cm", "pos_y_cm", "pos_z_cm")
 # position - so the anatomy background - follows its reports as it moves, the
 # same way it follows the stage's own jog buttons. Axes it does not drive, and
 # everything when no stage is attached, move the picture directly as before.
-STEPPER_PORT = "None"   # --stepper PORT picks one, --no-stepper turns it off
+STEPPER_PORT = None     # --stepper PORT picks one, --no-stepper turns it off
+                        # (off here: CameraManager's Arduino link drives the stage)
 stepper = None          # the StepperLink, once started
+
+# The OBSBOT gimbal + Arduino stage (CameraManager.py), once found. It is
+# started in the background - finding the camera takes 5 s - and stays None
+# when it cannot start; the keys then move only the picture, as before.
+camera_manager = None
+_camera_manager_started = False
+
+
+def start_camera_manager():
+    global _camera_manager_started
+    if _camera_manager_started:   # once per process (standby -> Start reruns the loop)
+        return
+    _camera_manager_started = True
+
+    def run():
+        global camera_manager
+        try:
+            from CameraManager import CameraManager
+            camera_manager = CameraManager()
+            print("Camera hardware control ready")
+        except Exception as e:
+            print(f"Camera hardware control off: {e}")
+    threading.Thread(target=run, name="camera-manager", daemon=True).start()
+
+
+def camera_hardware(action, *args):
+    '''Ask the gimbal/stage to move (CameraManager method name + args); never
+    lets a hardware error stop the simulator.'''
+    m = camera_manager
+    if m is None:
+        return
+    try:
+        getattr(m, action)(*args)
+    except Exception as e:
+        print(f"Camera hardware: {action}{args} failed: {e}")
 
 
 def _stage_axes():
@@ -3235,7 +3269,7 @@ def run_simulation(cam_index, show_window):
     held_frames = {}           # the camera frames the picture was last made from, per role
     drawn_with = None          # the view settings it was drawn with (see `redraw` below)
 
-    camareaManager = CameraManager()
+    start_camera_manager()
 
     while True:
         s = get_state_snapshot()
@@ -3393,7 +3427,7 @@ def run_simulation(cam_index, show_window):
         # The foot pedal types 'b' (a keyboard 'b' does the same).
         pedal_down = not consumed and key == ord('b')
         if key != 0xFF and not consumed:
-            _handle_key(key, camareaManager)
+            _handle_key(key)
         if key == 27 and not consumed:  # ESC (on the Fluoro view) exits
             with state_lock:
                 state["quit"] = True
@@ -3665,8 +3699,18 @@ def run_simulation(cam_index, show_window):
     os._exit(0)
 
 
-def _handle_key(key, cameraManager:CameraManager):
+# Keys that also move the camera hardware: key -> (CameraManager method, arg)
+HARDWARE_KEYS = {
+    ord('a'): ("moveX", "-"), ord('d'): ("moveX", "+"),
+    ord('w'): ("movePan", "-"), ord('s'): ("movePan", "+"),
+    ord('q'): ("moveZoom", "-"), ord('e'): ("moveZoom", "+"),
+}
+
+
+def _handle_key(key):
     '''Map FLUORO-window keypresses onto the shared state (keeps parity with the CLI).'''
+    if key in HARDWARE_KEYS:   # outside state_lock: serial/USB calls can be slow
+        camera_hardware(*HARDWARE_KEYS[key])
     with state_lock:
         if key == ord('2') or key == ord('5'):
             state["overlay"] = not state["overlay"]
@@ -3682,22 +3726,16 @@ def _handle_key(key, cameraManager:CameraManager):
             state["pedal_mode"] = not state["pedal_mode"]
         elif key == ord('a'):            # pan the anatomy background: X−
             _pan_locked(0, -1)
-            cameraManager.moveX("-")
         elif key == ord('d'):            # X+
             _pan_locked(0, 1)
-            cameraManager.moveX("+")
         elif key == ord('w'):            # Y−
             _pan_locked(1, -1)
-            cameraManager.movePan("-")
         elif key == ord('s'):            # Y+
             _pan_locked(1, 1)
-            cameraManager.movePan("+")
         elif key == ord('q'):            # Z− (lower the camera = zoom in)
             _pan_locked(2, -1)
-            cameraManager.moveZoom("-")
         elif key == ord('e'):            # Z+ (raise the camera = zoom out)
             _pan_locked(2, 1)
-            cameraManager.moveZoom("+")
 
 
 # ── Entry point ───────────────────────────────────────────────────────────────

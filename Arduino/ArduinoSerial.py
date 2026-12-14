@@ -79,7 +79,9 @@ class ArduinoSerial:
 
         self.baudRate = baudRate
         
-        self.serialPort = self.connect()
+        self.serialPort = self.connect(baudRate)
+        if self.serialPort is None:
+            raise RuntimeError("No Arduino serial port could be opened")
         self.waitForArduino()
 
 
