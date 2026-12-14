@@ -85,6 +85,8 @@ import struct
 import threading
 import traceback
 
+from CameraManager import CameraManager
+
 try:
     import fcntl          # Linux only: used to ask V4L2 what each device is
 except ImportError:       # pragma: no cover - non-Linux dev boxes
@@ -2821,7 +2823,7 @@ POS_KEYS = ("pos_x_cm", "pos_y_cm", "pos_z_cm")
 # position - so the anatomy background - follows its reports as it moves, the
 # same way it follows the stage's own jog buttons. Axes it does not drive, and
 # everything when no stage is attached, move the picture directly as before.
-STEPPER_PORT = "auto"   # --stepper PORT picks one, --no-stepper turns it off
+STEPPER_PORT = "None"   # --stepper PORT picks one, --no-stepper turns it off
 stepper = None          # the StepperLink, once started
 
 
@@ -3233,6 +3235,8 @@ def run_simulation(cam_index, show_window):
     held_frames = {}           # the camera frames the picture was last made from, per role
     drawn_with = None          # the view settings it was drawn with (see `redraw` below)
 
+    camareaManager = CameraManager()
+
     while True:
         s = get_state_snapshot()
         if s["quit"]:
@@ -3389,7 +3393,7 @@ def run_simulation(cam_index, show_window):
         # The foot pedal types 'b' (a keyboard 'b' does the same).
         pedal_down = not consumed and key == ord('b')
         if key != 0xFF and not consumed:
-            _handle_key(key)
+            _handle_key(key, camareaManager)
         if key == 27 and not consumed:  # ESC (on the Fluoro view) exits
             with state_lock:
                 state["quit"] = True
@@ -3661,7 +3665,7 @@ def run_simulation(cam_index, show_window):
     os._exit(0)
 
 
-def _handle_key(key):
+def _handle_key(key, cameraManager:CameraManager):
     '''Map FLUORO-window keypresses onto the shared state (keeps parity with the CLI).'''
     with state_lock:
         if key == ord('2') or key == ord('5'):
@@ -3678,16 +3682,22 @@ def _handle_key(key):
             state["pedal_mode"] = not state["pedal_mode"]
         elif key == ord('a'):            # pan the anatomy background: X−
             _pan_locked(0, -1)
+            cameraManager.moveX("-")
         elif key == ord('d'):            # X+
             _pan_locked(0, 1)
+            cameraManager.moveX("+")
         elif key == ord('w'):            # Y−
             _pan_locked(1, -1)
+            cameraManager.movePan("-")
         elif key == ord('s'):            # Y+
             _pan_locked(1, 1)
+            cameraManager.movePan("+")
         elif key == ord('q'):            # Z− (lower the camera = zoom in)
             _pan_locked(2, -1)
+            cameraManager.moveZoom("-")
         elif key == ord('e'):            # Z+ (raise the camera = zoom out)
             _pan_locked(2, 1)
+            cameraManager.moveZoom("+")
 
 
 # ── Entry point ───────────────────────────────────────────────────────────────

@@ -1,0 +1,3 @@
+/home/user/lib/obsbot-python-gui-master/c-lib/build/CMakeFiles/obsbot-cli.dir
+/home/user/lib/obsbot-python-gui-master/c-lib/build/CMakeFiles/edit_cache.dir
+/home/user/lib/obsbot-python-gui-master/c-lib/build/CMakeFiles/rebuild_cache.dir

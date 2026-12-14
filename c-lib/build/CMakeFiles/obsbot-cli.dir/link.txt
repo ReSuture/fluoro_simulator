@@ -1,0 +1,1 @@
+/usr/bin/c++ -fPIC -Wl,--dependency-file=CMakeFiles/obsbot-cli.dir/link.d -shared -Wl,-soname,libobsbot-cli.so -o libobsbot-cli.so "CMakeFiles/obsbot-cli.dir/src/main.cpp.o"   -L/home/user/lib/obsbot-python-gui-master/c-lib/third_party/obsbot-sdk/lib/linux/arm64  -Wl,-rpath,"\$ORIGIN:/home/user/lib/obsbot-python-gui-master/c-lib/third_party/obsbot-sdk/lib/linux/arm64" -ldev
