@@ -2891,19 +2891,49 @@ def gimbal_follow_step(mover, sent):
     return sent                     # busy etc.: the next look tries again
 
 
-def start_gimbal_follower(m):
+# The Arduino stage follows the X position the same way: every control that
+# moves X (keys, touch D-pad, web panel, typed position) sends it the new
+# target, in motor steps (stepper_link.STEPS_PER_CM - a PLACEHOLDER until the
+# stage is calibrated). Y and Z go out as CameraManager last had them.
+def stage_follow_step(m, sent):
+    '''One look: send X to the Arduino if its step target changed. `sent` is
+    the last X target sent (steps) or None; returns the new one.'''
+    if m.ser is None:
+        return None                 # no Arduino (or its link was lost)
+    with state_lock:
+        x = state["pos_x_cm"]
+    tx = stepper_link.cm_to_steps(0, x)
+    if tx == sent:
+        return sent
+    loc = m.location
+    m.ser.sendToArduino(tx, loc.mapLocation(loc.y, loc.LOWTOHIGH),
+                        loc.mapLocation(loc.z, loc.LOWTOHIGH))
+    loc.x = tx / loc.mappingValue   # CameraManager's own idea of X, in its units
+    return tx
+
+
+def start_hardware_follower(m):
+    '''Keep the gimbal's pan and the Arduino's X on the simulator's position.'''
     def run():
-        sent = None
+        pan_sent = stage_sent = None
         while True:
-            try:
-                with camera_hw_lock:
-                    sent = gimbal_follow_step(m.mover, sent)
-                m.location.pan = m.mover.cameraAngle[0]
-            except Exception as e:
-                print(f"Gimbal follower: {e}", flush=True)
-                time.sleep(2)
+            if m.mover is not None:
+                try:
+                    with camera_hw_lock:
+                        pan_sent = gimbal_follow_step(m.mover, pan_sent)
+                    m.location.pan = m.mover.cameraAngle[0]
+                except Exception as e:
+                    print(f"Gimbal follower: {e}", flush=True)
+                    time.sleep(2)
+            if m.ser is not None:
+                try:
+                    with camera_hw_lock:
+                        stage_sent = stage_follow_step(m, stage_sent)
+                except Exception as e:     # e.g. the Arduino was unplugged
+                    print(f"Stage follower: {e}", flush=True)
+                    time.sleep(2)
             time.sleep(GIMBAL_FOLLOW_SEC)
-    threading.Thread(target=run, name="gimbal-follow", daemon=True).start()
+    threading.Thread(target=run, name="hardware-follow", daemon=True).start()
 
 
 def start_camera_manager():
@@ -2920,7 +2950,8 @@ def start_camera_manager():
             if m.mover is not None:
                 with camera_hw_lock:
                     m.mover.moveCamera("center")   # start centred, zoom reset
-                start_gimbal_follower(m)
+            if m.mover is not None or m.ser is not None:
+                start_hardware_follower(m)
             camera_manager = m
             print("Camera hardware control ready", flush=True)
         except Exception as e:
@@ -3780,9 +3811,9 @@ def run_simulation(cam_index, show_window):
 
 
 # Keys that also move the camera hardware: key -> (CameraManager method, arg).
-# The gimbal's pan is not here: it follows the X position (gimbal_follow_step).
+# The gimbal's pan and the Arduino's X are not here: they follow the X position
+# from every control (start_hardware_follower), so a/d reach them that way.
 HARDWARE_KEYS = {
-    ord('a'): ("moveX", "-"), ord('d'): ("moveX", "+"),
     ord('q'): ("moveZoom", "-"), ord('e'): ("moveZoom", "+"),
 }
 

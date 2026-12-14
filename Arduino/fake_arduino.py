@@ -18,13 +18,15 @@ or, for the running service (until the next reboot):
     systemctl --user unset-environment ARDUINO_PORT
     systemctl --user restart fluorosim
 
-Options:  --link PATH   where to put the port (default /tmp/fake-arduino)
-          --log FILE    also write the messages to FILE
-          --quiet       don't answer (only listen)
+Options:  --link PATH         where to put the port (default /tmp/fake-arduino)
+          --log FILE          also write the messages to FILE
+          --quiet             don't answer (only listen)
+          --steps-per-cm N    to show X in cm (default 20, stepper_link.STEPS_PER_CM)
 
 The message format (ArduinoSerial.sendToArduino):  <x y z X_COM Y_COM Z_COM>
-x, y, z are target positions in CameraManager units x 10 (mappingValue);
-the commands are s = send position back, h = home, i / j = jog - / +.
+x is the simulator's X position in motor steps (it follows X from every
+control); y and z are CameraManager units x 10 (mappingValue). The commands
+are s = send position back, h = home, i / j = jog - / +.
 Linux only (it needs a pseudo-terminal).
 '''
 import argparse
@@ -38,7 +40,6 @@ import tty
 
 COMMANDS = {"s": "report", "h": "home", "i": "jog -", "j": "jog +",
             "x": "-", "y": "-", "z": "-"}
-MAPPING = 10        # CameraLocation(mappingValue=10)
 MESSAGE = re.compile(rb"<([^<>]*)>")
 
 
@@ -47,6 +48,7 @@ def main():
     ap.add_argument("--link", default="/tmp/fake-arduino")
     ap.add_argument("--log")
     ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--steps-per-cm", type=float, default=20.0)
     opt = ap.parse_args()
 
     master, slave = os.openpty()
@@ -114,8 +116,8 @@ def main():
                     continue
                 cmds = (parts[3:6] + ["?", "?", "?"])[:3]
                 moved = [a for a, old, new in zip("XYZ", pos, (tx, ty, tz)) if old != new]
-                say("RECV %-28s  target x %d y %d z %d (= %g %g %g)  cmd X %s Y %s Z %s%s" % (
-                    raw, tx, ty, tz, tx / MAPPING, ty / MAPPING, tz / MAPPING,
+                say("RECV %-28s  target x %d (X %.2f cm) y %d z %d  cmd X %s Y %s Z %s%s" % (
+                    raw, tx, tx / opt.steps_per_cm, ty, tz,
                     *(COMMANDS.get(c, c) for c in cmds),
                     ("  moves " + "".join(moved)) if moved else ""))
                 pos = [tx, ty, tz]          # the sketch moves to the targets first,
