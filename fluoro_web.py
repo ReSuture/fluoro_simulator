@@ -2842,7 +2842,10 @@ def start_camera_manager():
         global camera_manager
         try:
             from CameraManager import CameraManager
-            camera_manager = CameraManager()
+            m = CameraManager()
+            if m.mover is not None:
+                m.mover.moveCamera("center")   # start centred, zoom reset
+            camera_manager = m
             print("Camera hardware control ready")
         except Exception as e:
             print(f"Camera hardware control off: {e}")
