@@ -2835,7 +2835,8 @@ camera_hw_lock = threading.Lock()   # one call into the camera/stage at a time
 # The gimbal's pan follows the X position, whatever moved it (keys, the touch
 # D-pad, the web panel, a typed position): X+ turns the camera right. Negative
 # gimbal angles look right; the gimbal turns -129..129 degrees.
-GIMBAL_DEG_PER_CM = 2.0     # X +-15 cm (the edges at Z 0) -> +-30 degrees
+GIMBAL_DEG_PER_CM = 1.0     # X +-15 cm (the edges at Z 0) -> +-15 degrees;
+                            # a 5 cm D-pad step = 5 degrees (2.0 was too much)
 GIMBAL_MIN_STEP_DEG = 0.5   # smaller changes are not sent
 GIMBAL_FOLLOW_SEC = 0.1     # how often the follower looks
 
