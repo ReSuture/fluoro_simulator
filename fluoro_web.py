@@ -2835,28 +2835,43 @@ camera_hw_lock = threading.Lock()   # one call into the camera/stage at a time
 # The gimbal's pan follows the X position, whatever moved it (keys, the touch
 # D-pad, the web panel, a typed position): X+ turns the camera right. Negative
 # gimbal angles look right; the gimbal turns -129..129 degrees.
-GIMBAL_DEG_PER_CM = 1.0     # a 5 cm D-pad step = 5 degrees (2.0 was too much)
-GIMBAL_MAX_DEG = 10.0       # the camera turns no further than this either way
-GIMBAL_MIN_STEP_DEG = 0.5   # smaller changes are not sent
+#
+# It scales with the zoom: the picture's X edge at the current Z turns the
+# camera GIMBAL_MAX_DEG, the centre 0, in proportion between. Zoomed in, the
+# field can travel further (+-60 cm vs +-15 cm at Z 0), so each 5 cm D-pad
+# step turns it less (under 1 degree vs about 3); zoomed out, more.
+GIMBAL_MAX_DEG = 10.0       # at the picture's X edge (Ben: +-10)
+GIMBAL_MIN_EDGE_CM = PAN_STEP_CM   # zoomed right out the field barely moves: a few
+                            # mm of travel must not swing the camera all the way
+GIMBAL_EDGE_BEFORE_LOAD_CM = 15.0  # before the anatomy is loaded (its edge at Z 0)
+GIMBAL_MIN_STEP_DEG = 0.25  # smaller changes are not sent
 GIMBAL_FOLLOW_SEC = 0.1     # how often the follower looks
 
 
-def gimbal_pan_for(x_cm):
+def gimbal_pan_for(x_cm, z_cm=0.0):
+    '''The camera's pan angle (degrees) for position X at height Z.'''
+    x = float(x_cm)
+    if MASTER_SIZE is None:
+        edge = GIMBAL_EDGE_BEFORE_LOAD_CM
+    else:
+        x_lo, x_hi = travel_limits(MASTER_SIZE, z_cm)[0]
+        edge = x_hi if x > 0 else -x_lo
+    edge = max(edge, GIMBAL_MIN_EDGE_CM)
     limit = min(GIMBAL_MAX_DEG, 129.0)      # 129 = the gimbal's own end stop
-    return max(-limit, min(limit, -GIMBAL_DEG_PER_CM * float(x_cm)))
+    return max(-limit, min(limit, -GIMBAL_MAX_DEG * x / edge))
 
 
 _gimbal_last_rc = 0
 
 
 def gimbal_follow_step(mover, sent):
-    '''One look: send the pan angle for the current X if it changed, the camera
+    '''One look: send the pan angle for the current X/Z if it changed, the camera
     reconnected, or the last send was refused (busy). `sent` is the last
     (angle, connection) the camera took, or None; returns the new one.'''
     global _gimbal_last_rc
     with state_lock:
-        x = state["pos_x_cm"]
-    target = gimbal_pan_for(x)
+        x, z = state["pos_x_cm"], state["pos_z_cm"]
+    target = gimbal_pan_for(x, z)   # a zoom change alone can move it too
     gen = mover.ensureSetup()       # re-applies the settings after a reconnect
     if not gen:
         return None                 # no camera now: send again once it is back
